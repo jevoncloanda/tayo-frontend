@@ -1,26 +1,98 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Design tokens. Every surface, border and text colour in the app resolves to
+   one of these, so the whole palette is retuned from this block alone. */
+@theme {
+  --color-ink: #0a0f1c;
+  --color-ink-raised: #101728;
+  --color-surface: #151d31;
+  --color-surface-hover: #1c273f;
+  --color-line: #253150;
+  --color-line-strong: #35446a;
+
+  --color-fg: #e9eef8;
+  --color-fg-muted: #9aa7bd;
+  --color-fg-subtle: #6b7a94;
+
+  --color-brand: #4c9fff;
+  --color-brand-hover: #6bb0ff;
+  --color-brand-ink: #041020;
+
+  --animate-fade-in: fade-in 0.2s ease-out;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
+:root {
+  /* Makes native controls — select menus, date pickers, scrollbars — render
+     dark. Without it they stay white and break out of the theme. */
+  color-scheme: dark;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--color-ink);
+  color: var(--color-fg);
+}
+
+/* Bottom padding that clears the iOS home indicator. */
+@utility pb-safe {
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+
+/* Shared element styles. These exist because the same long class string was
+   otherwise repeated across every form and table in the app.
+
+   The button variants share their base through a selector list rather than
+   `@apply btn`: Tailwind v4 resolves `@apply` against built-in utilities only,
+   so one component class cannot apply another. */
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-fg-muted;
+  }
+
+  .input {
+    @apply min-h-11 w-full rounded-xl border border-line bg-ink-raised px-4 py-2.5
+           text-sm text-fg placeholder:text-fg-subtle
+           focus:border-brand focus:ring-2 focus:ring-brand/40 focus:outline-none
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn,
+  .btn-primary,
+  .btn-ghost,
+  .btn-danger {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2
+           rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors
+           focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-brand text-brand-ink hover:bg-brand-hover;
+  }
+
+  .btn-ghost {
+    @apply border border-line text-fg-muted hover:bg-surface-hover hover:text-fg;
+  }
+
+  .btn-danger {
+    @apply border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20;
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded bg-line;
+  }
 }
