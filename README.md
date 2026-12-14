@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TAYO frontend
 
-## Getting Started
+Next.js passenger and admin UI for the TAYO Go/Gin API. Passengers search trips,
+choose route segments, hold seats, and manage booking history. Admins manage
+routes, buses, trips, and booking confirmation. Seat availability is specific to
+the selected segment.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Use Node.js 24 and npm. Start the API from the separate `tayo-booking` repository
+using its README, then create `.env.local` here:
+
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:8080
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+This is also the API client's default URL. Run:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+npm ci
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Open `http://localhost:3000`. Set the API's `FRONTEND_URL` to the same browser
+origin, including its port. The API uses HttpOnly cookies; the browser client
+includes credentials and retries after a successful session refresh.
 
-## Learn More
+## Validation
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+npm run lint
+npm run typecheck
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+[GitHub Actions](.github/workflows/ci.yml) runs `npm ci` and these checks.
+There is no frontend unit-test framework. Browser verification covers seat
+selection, countdown/expiration, conflicts, confirmation, history/detail, and
+admin/cancellation flows. Backend tests and the engineering docs live in
+`tayo-booking`.
