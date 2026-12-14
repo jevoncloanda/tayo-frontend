@@ -86,6 +86,20 @@ export interface RouteDetail {
 
 export type SeatStatus = "available" | "booked";
 
+export interface SeatHold {
+  id: string;
+  user_id: string;
+  trip_id: string;
+  seat_id: string;
+  from_stop_id: string;
+  to_stop_id: string;
+  status: "active" | "expired" | "released" | "confirmed";
+  booking_id?: string;
+  created_at: string;
+  expires_at: string;
+  server_time: string;
+}
+
 // GET /trips/:id/seats — the only endpoint that wraps its payload ({ seats }).
 // lib/api/trips.ts unwraps it so callers always receive the array.
 export interface SeatWithStatus {

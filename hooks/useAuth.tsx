@@ -9,6 +9,7 @@ interface AuthState {
   user: User | null;
   /** True until GET /me has settled. A null `user` after this means signed out. */
   loading: boolean;
+  refresh: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -21,6 +22,11 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    const me = await authApi.me();
+    setUser(me);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, refresh, logout }}>{children}</AuthContext.Provider>
   );
 }
 
