@@ -1,19 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { adminApi } from "@/lib/api/admin";
-import { formatDateTime } from "@/lib/format";
-import { StatusBadge } from "@/components/booking/StatusBadge";
+import { formatBookingCode, formatDateTime } from "@/lib/format";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Cell, EmptyRow, PanelHeader, Row, Table, TableSkeleton } from "@/components/panel/Table";
 import { Alert } from "@/components/ui/Alert";
+import { IconCheck, IconSearch, IconX } from "@/components/ui/Icons";
 import type { Booking, BookingStatus } from "@/types";
 
 type StatusFilter = "all" | BookingStatus;
 
-const HEADERS = ["#", "Passenger", "Route", "Seat", "Segment", "Departure", "Status", "Actions"];
+const HEADERS = ["Code", "Passenger", "Route", "Seat", "Segment", "Departure", "Status", "Actions"];
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "All statuses" },
+  { value: "all", label: "All" },
   { value: "pending", label: "Pending" },
   { value: "confirmed", label: "Confirmed" },
   { value: "cancelled", label: "Cancelled" },
@@ -45,14 +47,14 @@ export default function PanelBookingsPage() {
       );
     } catch {
       setBookings([]);
-      setLoadError("Couldn't load bookings. Please refresh.");
+      setLoadError("Unable to load bookings ledger. Please refresh.");
     } finally {
       setLoading(false);
     }
   }, [status, tripId]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   function clearFilters() {
@@ -71,7 +73,7 @@ export default function PanelBookingsPage() {
         prev.map((b) => (b.id === id ? { ...b, status: updated?.status ?? next } : b))
       );
     } catch {
-      setRowErrors((prev) => ({ ...prev, [id]: "Couldn't update. Try again." }));
+      setRowErrors((prev) => ({ ...prev, [id]: "Update failed. Try again." }));
     } finally {
       setPendingId(null);
     }
@@ -80,59 +82,65 @@ export default function PanelBookingsPage() {
   return (
     <div className="mx-auto max-w-6xl">
       <PanelHeader
-        title="Bookings"
-        description="Confirm or cancel passenger bookings across every trip."
+        title="Bookings Ledger"
+        description="Confirm pending tickets or release seats across every active trip."
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="status-filter" className="label">
-            Status
-          </label>
-          <select
-            id="status-filter"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as StatusFilter)}
-            className="input w-44"
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
+      {/* Compact Operational Filter Toolbar */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter by status">
+          {STATUS_OPTIONS.map((option) => {
+            const active = status === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setStatus(option.value)}
+                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? "bg-ink text-white"
+                    : "text-ink-secondary hover:bg-paper hover:text-ink"
+                }`}
+              >
                 {option.label}
-              </option>
-            ))}
-          </select>
+              </button>
+            );
+          })}
         </div>
 
-        <div>
-          <label htmlFor="trip-filter" className="label">
-            Trip ID
-          </label>
-          <input
-            id="trip-filter"
-            type="search"
-            value={tripIdInput}
-            onChange={(e) => setTripIdInput(e.target.value)}
-            onBlur={() => setTripId(tripIdInput.trim())}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                setTripId(tripIdInput.trim());
-              }
-            }}
-            placeholder="Paste a trip ID…"
-            className="input w-64"
-          />
-        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-caption" />
+            <label htmlFor="trip-filter" className="sr-only">
+              Filter by Trip ID
+            </label>
+            <input
+              id="trip-filter"
+              type="search"
+              value={tripIdInput}
+              onChange={(e) => setTripIdInput(e.target.value)}
+              onBlur={() => setTripId(tripIdInput.trim())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setTripId(tripIdInput.trim());
+                }
+              }}
+              placeholder="Filter by trip UUID…"
+              className="input min-h-9 w-64 py-1.5 pl-9 font-mono text-xs"
+            />
+          </div>
 
-        {hasFilters && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="min-h-11 px-2 text-sm font-medium text-brand hover:text-brand-hover"
-          >
-            Clear filters
-          </button>
-        )}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="cursor-pointer px-2 text-xs font-semibold text-signal hover:text-signal-hover"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
       {loadError && <Alert className="mb-4">{loadError}</Alert>}
@@ -142,39 +150,62 @@ export default function PanelBookingsPage() {
           <TableSkeleton colSpan={HEADERS.length} />
         ) : bookings.length === 0 ? (
           <EmptyRow colSpan={HEADERS.length}>
-            {hasFilters ? "No bookings match these filters." : "No bookings yet."}
+            {hasFilters ? "No bookings match these filters." : "No bookings recorded yet."}
           </EmptyRow>
         ) : (
-          bookings.map((booking, index) => {
+          bookings.map((booking) => {
             const busy = pendingId === booking.id;
             const error = rowErrors[booking.id];
 
             return (
               <Row key={booking.id}>
-                <Cell muted>{index + 1}</Cell>
-                <Cell nowrap>{booking.user?.name ?? booking.user?.email ?? "—"}</Cell>
-                <Cell>{booking.trip?.route?.name ?? "—"}</Cell>
-                <Cell muted>{booking.seat?.seat_number ?? "—"}</Cell>
+                <Cell mono muted nowrap>
+                  {formatBookingCode(booking.id)}
+                </Cell>
+                <Cell nowrap>
+                  <p className="font-semibold text-ink">
+                    {booking.user?.name ?? booking.user?.email ?? "—"}
+                  </p>
+                  {booking.user?.name && booking.user?.email && (
+                    <p className="font-mono text-[11px] text-ink-caption">{booking.user.email}</p>
+                  )}
+                </Cell>
+                <Cell>
+                  {booking.trip ? (
+                    <Link
+                      href={`/panel/trips/${booking.trip.id}`}
+                      className="font-medium text-ink hover:text-signal"
+                    >
+                      {booking.trip.route?.name ?? "Route"}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                </Cell>
+                <Cell mono nowrap>
+                  <span className="rounded border border-line bg-paper px-2 py-0.5 font-bold text-ink">
+                    {booking.seat?.seat_number ?? "—"}
+                  </span>
+                </Cell>
                 <Cell muted nowrap>
                   {booking.from_stop?.name ?? "—"} → {booking.to_stop?.name ?? "—"}
                 </Cell>
-                <Cell muted nowrap>
+                <Cell mono muted nowrap>
                   {booking.trip ? formatDateTime(booking.trip.departure_time) : "—"}
                 </Cell>
-                <Cell>
+                <Cell nowrap>
                   <StatusBadge status={booking.status} />
                 </Cell>
-                <Cell>
-                  <div className="flex items-center gap-2">
+                <Cell nowrap>
+                  <div className="flex items-center gap-1.5">
                     {booking.status === "pending" && (
                       <button
                         type="button"
                         onClick={() => updateStatus(booking.id, "confirmed")}
                         disabled={busy}
-                        className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3
-                                   py-1.5 text-xs font-medium text-emerald-300 transition-colors
-                                   hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border border-confirmed-border bg-confirmed-soft px-2.5 py-1 text-xs font-semibold text-confirmed transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
+                        <IconCheck className="h-3.5 w-3.5" />
                         Confirm
                       </button>
                     )}
@@ -183,18 +214,17 @@ export default function PanelBookingsPage() {
                         type="button"
                         onClick={() => updateStatus(booking.id, "cancelled")}
                         disabled={busy}
-                        className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5
-                                   text-xs font-medium text-red-300 transition-colors
-                                   hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border border-urgent-border bg-urgent-soft px-2.5 py-1 text-xs font-semibold text-urgent-dark transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
+                        <IconX className="h-3.5 w-3.5" />
                         Cancel
                       </button>
                     ) : (
-                      <span className="text-fg-subtle">—</span>
+                      <span className="font-mono text-xs text-ink-muted">—</span>
                     )}
                   </div>
                   {error && (
-                    <p role="alert" className="mt-1.5 text-xs text-red-300">
+                    <p role="alert" className="mt-1 text-xs text-urgent-dark">
                       {error}
                     </p>
                   )}

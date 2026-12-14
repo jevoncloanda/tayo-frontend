@@ -1,17 +1,17 @@
 import type { ReactNode } from "react";
+import { IconAlertCircle, IconCheck } from "./Icons";
 
-type Tone = "error" | "success" | "info";
+type Tone = "error" | "success" | "info" | "warning";
 
 const TONES: Record<Tone, string> = {
-  error: "border-red-500/30 bg-red-500/10 text-red-300",
-  success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  info: "border-brand/30 bg-brand/10 text-brand",
+  error: "border-urgent-border bg-urgent-soft text-urgent-dark",
+  success: "border-confirmed-border bg-confirmed-soft text-confirmed",
+  info: "border-teal-border bg-teal-soft text-teal-dark",
+  warning: "border-hold-border bg-hold-soft text-hold-dark",
 };
 
 /**
- * A status message. Errors use role="alert" so they interrupt and are read out;
- * success and info use a polite live region so they are announced without
- * cutting off whatever the user is doing.
+ * Status callout. Errors use role="alert"; success, info, and warning use polite role="status".
  */
 export function Alert({
   tone = "error",
@@ -25,9 +25,16 @@ export function Alert({
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={`rounded-xl border px-4 py-3 text-sm ${TONES[tone]} ${className}`}
+      className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${TONES[tone]} ${className}`}
     >
-      {children}
+      <span className="mt-0.5 shrink-0">
+        {tone === "success" ? (
+          <IconCheck className="h-4 w-4" />
+        ) : (
+          <IconAlertCircle className="h-4 w-4" />
+        )}
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }

@@ -5,10 +5,20 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { tripsApi } from "@/lib/api/trips";
 import { errorStatus } from "@/lib/api/client";
-import { formatDateTime, formatDuration, formatPrice } from "@/lib/format";
+import {
+  deriveStationCode,
+  formatDuration,
+  formatPrice,
+  formatShortDate,
+  formatTime,
+} from "@/lib/format";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
-import type { TripDetail } from "@/types";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { TicketCard, TicketPerforation } from "@/components/ui/TicketCard";
+import { HorizontalRouteSpine, VerticalRouteSpine } from "@/components/ui/RouteSpine";
+import { IconArrowLeft, IconArrowRight, IconBus, IconCompass } from "@/components/ui/Icons";
+import type { StopEntry, TripDetail } from "@/types";
 
 export default function TripDetailPage() {
   const params = useParams<{ id: string }>();
@@ -42,8 +52,6 @@ export default function TripDetailPage() {
     };
   }, [tripId]);
 
-  // The API returns the ordered stops on the trip itself, keyed by the nested
-  // `stop` object — there is no route.stops array and no stop_id column.
   const orderedStops = useMemo(
     () => [...(trip?.stops ?? [])].sort((a, b) => a.stop_order - b.stop_order),
     [trip]
@@ -61,127 +69,255 @@ export default function TripDetailPage() {
 
   function handleFromChange(value: string) {
     setFromStopId(value);
-    setToStopId("");
+    const nextFromOrder = orderedStops.find((s) => s.stop.id === value)?.stop_order;
+    const currentToOrder = orderedStops.find((s) => s.stop.id === toStopId)?.stop_order;
+    if (nextFromOrder === undefined || currentToOrder === undefined || currentToOrder <= nextFromOrder) {
+      setToStopId("");
+    }
+  }
+
+  function handleSpineClick(entry: StopEntry) {
+    if (!fromStopId) {
+      if (entry.stop_order < orderedStops[orderedStops.length - 1].stop_order) {
+        setFromStopId(entry.stop.id);
+      }
+      return;
+    }
+    if (fromStopOrder !== undefined && entry.stop_order > fromStopOrder) {
+      setToStopId(entry.stop.id);
+    } else if (entry.stop_order < orderedStops[orderedStops.length - 1].stop_order) {
+      setFromStopId(entry.stop.id);
+      setToStopId("");
+    }
   }
 
   if (notFound) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-12 text-center">
-        <p className="text-4xl">🚏</p>
-        <p className="mt-3 text-lg font-semibold text-fg">Trip not found</p>
-        <Link href="/" className="btn-ghost mt-4">
-          Back to search
-        </Link>
+      <div className="mx-auto max-w-md px-4 py-16">
+        <TicketCard className="p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-paper text-ink-secondary">
+            <IconCompass className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-lg font-bold text-ink">Departure not found</h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            This scheduled trip does not exist or is no longer available.
+          </p>
+          <Link href="/" className="btn-ghost mt-5 w-full">
+            <IconArrowLeft className="h-4 w-4" />
+            Back to Departure Board
+          </Link>
+        </TicketCard>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-6 pb-safe">
+    <div className="mx-auto max-w-5xl px-4 py-6 pb-safe sm:px-6">
       <Link
         href="/"
-        className="inline-flex min-h-11 items-center text-sm text-fg-muted hover:text-fg"
+        className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-ink-secondary transition-colors hover:text-ink"
       >
-        ← Back
+        <IconArrowLeft className="h-4 w-4" />
+        Back to Departure Board
       </Link>
 
       {loading || !trip ? (
-        <SkeletonGroup label="Loading trip" className="card mt-4 space-y-3 p-4">
-          <Skeleton className="h-5 w-2/3" />
-          <Skeleton className="h-3 w-1/3" />
-          <Skeleton className="h-3 w-1/2" />
-          <Skeleton className="h-3 w-1/4" />
+        <SkeletonGroup label="Loading trip details" className="mt-4 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="rounded-2xl border border-line bg-surface p-6 space-y-4">
+            <Skeleton className="h-6 w-2/3" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+          <div className="rounded-2xl border border-line bg-surface p-6 space-y-4">
+            <Skeleton className="h-5 w-1/2" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
         </SkeletonGroup>
       ) : (
-        <>
-          <div className="card mt-4 p-4">
-            <p className="text-xl font-bold text-fg">{trip.route.name ?? "Route"}</p>
-            <p className="mt-0.5 text-sm text-fg-subtle">{trip.bus.name}</p>
-
-            <div className="mt-4 flex items-center gap-3 text-sm">
-              <span className="font-semibold text-fg">
-                {formatDateTime(trip.departure_time)}
-              </span>
-              <span aria-hidden="true" className="h-px flex-1 bg-line" />
-              <span className="text-xs text-fg-subtle">
-                {formatDuration(trip.departure_time, trip.arrival_time)}
-              </span>
-              <span aria-hidden="true" className="h-px flex-1 bg-line" />
-              <span className="font-semibold text-fg">
-                {formatDateTime(trip.arrival_time)}
-              </span>
-            </div>
-
-            <p className="mt-4 border-t border-line pt-3 text-sm text-fg-muted">
-              <span className="text-lg font-bold text-brand">{formatPrice(trip.price)}</span>{" "}
-              per seat
-            </p>
-          </div>
-
-          {orderedStops.length === 0 ? (
-            <Alert className="mt-4">
-              This trip has no stops configured yet, so it can&apos;t be booked.
-            </Alert>
-          ) : (
-            <div className="card mt-4 space-y-4 p-4">
-              <div>
-                <label htmlFor="from-stop" className="label">
-                  Step 1 — Where are you boarding?
-                </label>
-                <select
-                  id="from-stop"
-                  value={fromStopId}
-                  onChange={(e) => handleFromChange(e.target.value)}
-                  className="input"
-                >
-                  <option value="">Select a stop</option>
-                  {/* The last stop cannot be an origin — nothing comes after it. */}
-                  {orderedStops.slice(0, -1).map((entry) => (
-                    <option key={entry.stop.id} value={entry.stop.id}>
-                      {entry.stop_order}. {entry.stop.name}
-                      {entry.stop.city ? ` · ${entry.stop.city}` : ""}
-                    </option>
-                  ))}
-                </select>
+        <div className="mt-4 grid gap-6 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+          {/* Left: Schedule & Connected Route Spine */}
+          <TicketCard>
+            <div className="p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+                  {trip.route.name ?? "Intercity Route"}
+                </h1>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1 font-mono text-xs font-medium text-ink-secondary">
+                  <IconBus className="h-3.5 w-3.5 text-ink-caption" />
+                  {trip.bus.name} · {trip.bus.columns_left}-{trip.bus.columns_right}
+                </span>
               </div>
 
-              {fromStopId && (
-                <div className="animate-fade-in">
-                  <label htmlFor="to-stop" className="label">
-                    Step 2 — Where are you getting off?
-                  </label>
-                  <select
-                    id="to-stop"
-                    value={toStopId}
-                    onChange={(e) => setToStopId(e.target.value)}
-                    className="input"
-                  >
-                    <option value="">Select a stop</option>
-                    {destinationOptions.map((entry) => (
-                      <option key={entry.stop.id} value={entry.stop.id}>
-                        {entry.stop_order}. {entry.stop.name}
-                        {entry.stop.city ? ` · ${entry.stop.city}` : ""}
-                      </option>
-                    ))}
-                  </select>
+              <div className="mt-5 flex items-center gap-4 rounded-xl border border-line bg-paper/70 px-4 py-4">
+                <div>
+                  <p className="font-mono text-2xl font-bold leading-none text-ink tabular-nums">
+                    {formatTime(trip.departure_time)}
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] text-ink-caption tabular-nums">
+                    {formatShortDate(trip.departure_time)} · WIB
+                  </p>
+                </div>
+
+                <div className="flex-1 text-center">
+                  <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary tabular-nums">
+                    {formatDuration(trip.departure_time, trip.arrival_time)}
+                  </span>
+                  <div className="mt-2 h-px w-full bg-line-strong" aria-hidden="true" />
+                </div>
+
+                <div className="text-right">
+                  <p className="font-mono text-2xl font-bold leading-none text-ink tabular-nums">
+                    {formatTime(trip.arrival_time)}
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] text-ink-caption tabular-nums">
+                    {formatShortDate(trip.arrival_time)} · WIB
+                  </p>
+                </div>
+              </div>
+
+              {orderedStops.length >= 2 && (
+                <div className="mt-5">
+                  <HorizontalRouteSpine
+                    stops={orderedStops}
+                    fromStopId={fromStopId}
+                    toStopId={toStopId}
+                  />
                 </div>
               )}
-
-              <button
-                type="button"
-                disabled={!fromStopId || !toStopId}
-                onClick={() =>
-                  router.push(
-                    `/trips/${tripId}/seats?from_stop_id=${fromStopId}&to_stop_id=${toStopId}`
-                  )
-                }
-                className="btn-primary w-full"
-              >
-                View available seats →
-              </button>
             </div>
-          )}
-        </>
+
+            <TicketPerforation />
+
+            <div className="p-6">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold tracking-tight text-ink">
+                  Route Corridor Stops
+                </h2>
+                <span className="font-mono text-[11px] text-ink-caption">
+                  Click stops to set segment
+                </span>
+              </div>
+
+              {orderedStops.length === 0 ? (
+                <Alert className="mt-4">
+                  This route has no stops configured yet and cannot be booked.
+                </Alert>
+              ) : (
+                <VerticalRouteSpine
+                  stops={orderedStops}
+                  fromStopId={fromStopId}
+                  toStopId={toStopId}
+                  onSelectStop={handleSpineClick}
+                  className="mt-4"
+                />
+              )}
+            </div>
+          </TicketCard>
+
+          {/* Right: Sticky Segment Boarding Card */}
+          <div className="lg:sticky lg:top-20">
+            <TicketCard>
+              <div className="p-6">
+                <h2 className="text-lg font-bold tracking-tight text-ink">
+                  Select Your Segment
+                </h2>
+                <p className="mt-1 text-sm text-ink-secondary">
+                  Seats are checked specifically for your boarding-to-alighting leg.
+                </p>
+
+                {orderedStops.length < 2 ? (
+                  <Alert className="mt-5">
+                    At least two stops are required before seats can be reserved.
+                  </Alert>
+                ) : (
+                  <div className="mt-5 space-y-4">
+                    <div>
+                      <label htmlFor="from-stop" className="label">
+                        Boarding terminal
+                      </label>
+                      <SearchableSelect
+                        id="from-stop"
+                        value={fromStopId}
+                        onChange={handleFromChange}
+                        showCodePrefix
+                        placeholder="Select boarding terminal"
+                        searchPlaceholder="Search terminal or city…"
+                        options={[
+                          { value: "", label: "Select boarding terminal" },
+                          ...orderedStops.slice(0, -1).map((entry) => ({
+                            value: entry.stop.id,
+                            label: entry.stop.name,
+                            subtitle: `Stop ${String(entry.stop_order).padStart(2, "0")}${entry.stop.city ? ` · ${entry.stop.city}` : ""}`,
+                            code: deriveStationCode(entry.stop.name, entry.stop.city),
+                          })),
+                        ]}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="to-stop" className="label">
+                        Alighting terminal
+                      </label>
+                      <SearchableSelect
+                        id="to-stop"
+                        value={toStopId}
+                        onChange={setToStopId}
+                        disabled={!fromStopId}
+                        showCodePrefix
+                        placeholder={
+                          fromStopId ? "Select destination terminal" : "Pick boarding terminal first"
+                        }
+                        searchPlaceholder="Search terminal or city…"
+                        options={[
+                          { value: "", label: "Select destination terminal" },
+                          ...destinationOptions.map((entry) => ({
+                            value: entry.stop.id,
+                            label: entry.stop.name,
+                            subtitle: `Stop ${String(entry.stop_order).padStart(2, "0")}${entry.stop.city ? ` · ${entry.stop.city}` : ""}`,
+                            code: deriveStationCode(entry.stop.name, entry.stop.city),
+                          })),
+                        ]}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <TicketPerforation />
+
+              <div className="p-6">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-caption">
+                      Seat Fare
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-secondary">
+                      {trip.bus.total_seats}-seat coach
+                    </p>
+                  </div>
+                  <p className="font-mono text-2xl font-bold text-ink tabular-nums">
+                    {formatPrice(trip.price)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!fromStopId || !toStopId}
+                  onClick={() =>
+                    router.push(
+                      `/trips/${tripId}/seats?from_stop_id=${encodeURIComponent(fromStopId)}&to_stop_id=${encodeURIComponent(toStopId)}`
+                    )
+                  }
+                  className="btn-primary mt-5 w-full"
+                >
+                  <span>Inspect Cabin & Pick Seat</span>
+                  <IconArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </TicketCard>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,24 +1,64 @@
 @import "tailwindcss";
 
-/* Design tokens. Every surface, border and text colour in the app resolves to
-   one of these, so the whole palette is retuned from this block alone. */
 @theme {
-  --color-ink: #0a0f1c;
-  --color-ink-raised: #101728;
-  --color-surface: #151d31;
-  --color-surface-hover: #1c273f;
-  --color-line: #253150;
-  --color-line-strong: #35446a;
+  /* Typography */
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-fg: #e9eef8;
-  --color-fg-muted: #9aa7bd;
-  --color-fg-subtle: #6b7a94;
+  /* Passenger Canvas & Surfaces */
+  --color-paper: #F7F6F2;
+  --color-paper-muted: #EFECE4;
+  --color-surface: #FFFFFF;
+  --color-surface-hover: #FAF9F6;
+  --color-line: #E5E2D9;
+  --color-line-strong: #CFC9BC;
 
-  --color-brand: #4c9fff;
-  --color-brand-hover: #6bb0ff;
-  --color-brand-ink: #041020;
+  /* Ink Hierarchy */
+  --color-ink: #14171F;
+  --color-ink-secondary: #5A6070;
+  --color-ink-muted: #8A909E;
+  --color-ink-caption: #636978;
 
-  --animate-fade-in: fade-in 0.2s ease-out;
+  /* Brand Accent (Signal Vermilion) */
+  --color-signal: #E85D2A;
+  --color-signal-hover: #CF4D1E;
+  --color-signal-soft: #FDF1EC;
+  --color-signal-border: #F5C6B4;
+
+  /* Admin Dispatch Console */
+  --color-obsidian: #111318;
+  --color-obsidian-surface: #1A1D24;
+  --color-obsidian-hover: #222631;
+  --color-obsidian-line: #272C38;
+  --color-dispatch: #F8F8F6;
+
+  /* Transit Semantic States */
+  --color-teal: #0D9488;
+  --color-teal-dark: #0F766E;
+  --color-teal-soft: #E6F7F5;
+  --color-teal-border: #99DCD5;
+
+  --color-hold: #F59E0B;
+  --color-hold-dark: #92400E;
+  --color-hold-soft: #FEF7E6;
+  --color-hold-border: #F6D07C;
+
+  --color-urgent: #DC2626;
+  --color-urgent-dark: #991B1B;
+  --color-urgent-soft: #FEF2F2;
+  --color-urgent-border: #FECACA;
+
+  --color-confirmed: #15803D;
+  --color-confirmed-soft: #ECFDF3;
+  --color-confirmed-border: #BBF7D0;
+
+  --color-occupied: #E9E6DD;
+  --color-occupied-border: #D9D5C9;
+  --color-occupied-ink: #9CA0AA;
+
+  /* Motion */
+  --animate-fade-in: fade-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-slide-in-right: slide-in-right 0.26s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes fade-in {
@@ -32,15 +72,42 @@
   }
 }
 
+@keyframes slide-in-right {
+  from {
+    opacity: 0.4;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 :root {
-  /* Makes native controls — select menus, date pickers, scrollbars — render
-     dark. Without it they stay white and break out of the theme. */
-  color-scheme: dark;
+  color-scheme: light;
+  --notch-bg: #F7F6F2;
 }
 
 body {
-  background-color: var(--color-ink);
-  color: var(--color-fg);
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  caret-color: var(--color-signal);
+}
+
+/* Subtle custom scrollbars aligned with Ticket Paper */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D6D1C4;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #B8B1A2;
 }
 
 /* Bottom padding that clears the iOS home indicator. */
@@ -48,51 +115,86 @@ body {
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 
-/* Shared element styles. These exist because the same long class string was
-   otherwise repeated across every form and table in the app.
+@utility tabular-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
 
-   The button variants share their base through a selector list rather than
-   `@apply btn`: Tailwind v4 resolves `@apply` against built-in utilities only,
-   so one component class cannot apply another. */
 @layer components {
   .card {
-    @apply rounded-2xl border border-line bg-surface;
+    @apply rounded-xl border border-line bg-surface;
   }
 
   .label {
-    @apply mb-1.5 block text-sm font-medium text-fg-muted;
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.06em] text-ink-secondary;
   }
 
   .input {
-    @apply min-h-11 w-full rounded-xl border border-line bg-ink-raised px-4 py-2.5
-           text-sm text-fg placeholder:text-fg-subtle
-           focus:border-brand focus:ring-2 focus:ring-brand/40 focus:outline-none
-           disabled:cursor-not-allowed disabled:opacity-50;
+    @apply min-h-11 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5
+           text-sm text-ink placeholder:text-ink-caption
+           transition-colors
+           hover:border-line-strong
+           focus:border-signal focus:ring-2 focus:ring-signal/20 focus:outline-none
+           disabled:cursor-not-allowed disabled:bg-paper-muted disabled:text-ink-secondary;
   }
 
   .btn,
   .btn-primary,
+  .btn-secondary,
   .btn-ghost,
-  .btn-danger {
+  .btn-danger,
+  .btn-confirm {
     @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2
-           rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors
-           focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand
+           rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors
+           focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal
            disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
-    @apply bg-brand text-brand-ink hover:bg-brand-hover;
+    @apply bg-signal text-white hover:bg-signal-hover;
+  }
+
+  .btn-secondary {
+    @apply bg-ink text-white hover:bg-ink/90;
   }
 
   .btn-ghost {
-    @apply border border-line text-fg-muted hover:bg-surface-hover hover:text-fg;
+    @apply border border-line bg-surface text-ink hover:border-line-strong hover:bg-paper;
   }
 
   .btn-danger {
-    @apply border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20;
+    @apply border border-urgent-border bg-urgent-soft text-urgent-dark hover:bg-red-100;
+  }
+
+  .btn-confirm {
+    @apply border border-confirmed-border bg-confirmed-soft text-confirmed hover:bg-emerald-100;
   }
 
   .skeleton {
-    @apply animate-pulse rounded bg-line;
+    @apply animate-pulse rounded-md bg-paper-muted;
+  }
+}
+
+/* Print stylesheet for Digital Boarding Pass */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #14171F !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-boarding-pass {
+    border: 1px solid #CFC9BC !important;
+    box-shadow: none !important;
+    break-inside: avoid;
   }
 }

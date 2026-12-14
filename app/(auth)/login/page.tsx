@@ -6,6 +6,8 @@ import Link from "next/link";
 import { authApi } from "@/lib/api/auth";
 import { isApiError } from "@/lib/api/client";
 import { Alert } from "@/components/ui/Alert";
+import { TicketCard, TicketPerforation } from "@/components/ui/TicketCard";
+import { useAuth } from "@/hooks/useAuth";
 
 /** Only same-origin paths are honoured, so ?next= can't bounce to another site. */
 function safeNext(next: string | null) {
@@ -14,6 +16,7 @@ function safeNext(next: string | null) {
 
 function LoginForm() {
   const router = useRouter();
+  const { refresh } = useAuth();
   const searchParams = useSearchParams();
   const justRegistered = searchParams.get("registered") === "true";
   const next = safeNext(searchParams.get("next"));
@@ -32,9 +35,8 @@ function LoginForm() {
 
     try {
       await authApi.login({ email, password });
+      await refresh();
       router.replace(next);
-      // The navbar reads the session from a provider mounted above this page,
-      // so the tree has to re-render for the signed-in state to appear.
       router.refresh();
     } catch (err) {
       if (isApiError(err) && err.status === 400 && err.details) {
@@ -49,80 +51,84 @@ function LoginForm() {
   }
 
   return (
-    <div className="card w-full max-w-md p-8">
-      <div className="mb-6 text-center">
-        <h1 className="text-xl font-bold text-fg">Welcome back</h1>
-        <p className="mt-1 text-sm text-fg-muted">Sign in to manage your bookings.</p>
+    <TicketCard className="w-full max-w-md">
+      <div className="px-7 pt-7 pb-6">
+        <h1 className="text-2xl font-bold tracking-tight text-ink">Sign in to TAYO</h1>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Access your boarding passes, seat holds, and trip bookings.
+        </p>
+
+        {justRegistered && (
+          <Alert tone="success" className="mt-5">
+            Account created. Sign in to continue.
+          </Alert>
+        )}
+
+        {formError && <Alert className="mt-5">{formError}</Alert>}
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+          <div>
+            <label htmlFor="email" className="label">
+              Email address
+            </label>
+            <input
+              id="email"
+              type="email"
+              autoComplete="email"
+              placeholder="passenger@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? "email-error" : undefined}
+              className="input"
+            />
+            {fieldErrors.email && (
+              <p id="email-error" className="mt-1.5 text-xs font-medium text-urgent-dark">
+                {fieldErrors.email}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="password" className="label">
+              Password
+            </label>
+            <input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? "password-error" : undefined}
+              className="input"
+            />
+            {fieldErrors.password && (
+              <p id="password-error" className="mt-1.5 text-xs font-medium text-urgent-dark">
+                {fieldErrors.password}
+              </p>
+            )}
+          </div>
+
+          <button type="submit" disabled={isSubmitting} className="btn-primary mt-2 w-full">
+            {isSubmitting ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
       </div>
 
-      {justRegistered && (
-        <Alert tone="success" className="mb-5">
-          Account created. Please sign in.
-        </Alert>
-      )}
+      <TicketPerforation />
 
-      {formError && <Alert className="mb-5">{formError}</Alert>}
-
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        <div>
-          <label htmlFor="email" className="label">
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            autoComplete="email"
-            placeholder="you@email.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            aria-invalid={Boolean(fieldErrors.email)}
-            aria-describedby={fieldErrors.email ? "email-error" : undefined}
-            className="input"
-          />
-          {fieldErrors.email && (
-            <p id="email-error" className="mt-1.5 text-sm text-red-300">
-              {fieldErrors.email}
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="password" className="label">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            aria-invalid={Boolean(fieldErrors.password)}
-            aria-describedby={fieldErrors.password ? "password-error" : undefined}
-            className="input"
-          />
-          {fieldErrors.password && (
-            <p id="password-error" className="mt-1.5 text-sm text-red-300">
-              {fieldErrors.password}
-            </p>
-          )}
-        </div>
-
-        <button type="submit" disabled={isSubmitting} className="btn-primary w-full">
-          {isSubmitting ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-
-      <p className="mt-6 text-center text-sm text-fg-muted">
-        Don&apos;t have an account?{" "}
+      <div className="px-7 py-4 text-center text-sm text-ink-secondary">
+        New passenger?{" "}
         <Link
           href={`/register${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}
-          className="font-medium text-brand hover:text-brand-hover"
+          className="font-semibold text-signal hover:text-signal-hover"
         >
-          Sign up
+          Create an account
         </Link>
-      </p>
-    </div>
+      </div>
+    </TicketCard>
   );
 }
 

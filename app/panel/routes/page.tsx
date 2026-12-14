@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { adminApi } from "@/lib/api/admin";
 import { errorStatus } from "@/lib/api/client";
-import { formatDate } from "@/lib/format";
-import { AdminModal } from "@/components/panel/AdminModal";
+import { deriveStationCode, formatDate } from "@/lib/format";
+import { SlideOverDrawer } from "@/components/ui/SlideOverDrawer";
 import { Cell, EmptyRow, PanelHeader, Row, Table, TableSkeleton } from "@/components/panel/Table";
 import { Alert } from "@/components/ui/Alert";
+import { IconArrowRight, IconPlus } from "@/components/ui/Icons";
 import type { RouteDetail } from "@/types";
 
-const HEADERS = ["Name", "Stops", "Created", ""];
+const HEADERS = ["Route Corridor", "Stop Sequence", "Created", ""];
 
 export default function PanelRoutesPage() {
   const [routes, setRoutes] = useState<RouteDetail[]>([]);
@@ -31,7 +32,7 @@ export default function PanelRoutesPage() {
         if (!cancelled) setRoutes(res);
       })
       .catch(() => {
-        if (!cancelled) setLoadError("Couldn't load routes. Please refresh.");
+        if (!cancelled) setLoadError("Unable to load routes. Please refresh.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -42,7 +43,7 @@ export default function PanelRoutesPage() {
     };
   }, []);
 
-  function closeModal() {
+  function closeDrawer() {
     setIsOpen(false);
     setRouteName("");
     setFormError("");
@@ -56,10 +57,8 @@ export default function PanelRoutesPage() {
 
     try {
       const created = await adminApi.createRoute({ name: routeName.trim() });
-      // A new route has no stops yet; normalise so the table doesn't have to
-      // guard against a missing array.
       setRoutes((prev) => [{ ...created, stops: created.stops ?? [] }, ...prev]);
-      closeModal();
+      closeDrawer();
     } catch (err) {
       setFormError(
         errorStatus(err) === 409
@@ -71,13 +70,14 @@ export default function PanelRoutesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-6xl">
       <PanelHeader
         title="Routes"
-        description="A route is an ordered list of stops. Trips run along a route."
+        description="Multi-stop intercity corridors. Manage stop ordering to enable segment-aware seat booking."
         action={
-          <button type="button" onClick={() => setIsOpen(true)} className="btn-primary">
-            + Create route
+          <button type="button" onClick={() => setIsOpen(true)} className="btn-primary min-h-10">
+            <IconPlus className="h-4 w-4" />
+            Create route
           </button>
         }
       />
@@ -88,38 +88,55 @@ export default function PanelRoutesPage() {
         {loading ? (
           <TableSkeleton colSpan={HEADERS.length} />
         ) : routes.length === 0 ? (
-          <EmptyRow colSpan={HEADERS.length}>No routes yet — create the first one.</EmptyRow>
+          <EmptyRow colSpan={HEADERS.length}>
+            No routes created yet. Create a corridor to begin assigning stops.
+          </EmptyRow>
         ) : (
           routes.map((route) => {
             const stops = [...(route.stops ?? [])].sort((a, b) => a.stop_order - b.stop_order);
             return (
               <Row key={route.id}>
-                <Cell>{route.name ?? "Unnamed route"}</Cell>
-                <Cell muted>
+                <Cell>
+                  <p className="font-semibold text-ink">{route.name ?? "Unnamed route"}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-ink-caption tabular-nums">
+                    {stops.length} {stops.length === 1 ? "stop" : "stops"}
+                  </p>
+                </Cell>
+                <Cell>
                   {stops.length === 0 ? (
-                    <span className="text-amber-300">No stops yet</span>
+                    <span className="rounded border border-hold-border bg-hold-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-hold-dark">
+                      NO STOPS ASSIGNED
+                    </span>
                   ) : (
-                    <span className="flex flex-wrap items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       {stops.map((entry, i) => (
-                        <span key={entry.stop.id} className="whitespace-nowrap">
-                          {entry.stop.name}
+                        <span key={entry.stop.id} className="inline-flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded border border-line bg-paper px-2 py-0.5">
+                            <span className="font-mono text-[10px] font-bold text-ink-caption">
+                              {deriveStationCode(entry.stop.name, entry.stop.city)}
+                            </span>
+                            <span className="font-medium text-ink">{entry.stop.name}</span>
+                          </span>
                           {i < stops.length - 1 && (
-                            <span aria-hidden="true" className="text-fg-subtle"> → </span>
+                            <span aria-hidden="true" className="text-signal font-bold">
+                              →
+                            </span>
                           )}
                         </span>
                       ))}
-                    </span>
+                    </div>
                   )}
                 </Cell>
-                <Cell muted nowrap>
+                <Cell mono muted nowrap>
                   {formatDate(route.created_at)}
                 </Cell>
-                <Cell nowrap>
+                <Cell nowrap align="right">
                   <Link
                     href={`/panel/route-stops/${route.id}`}
-                    className="font-medium text-brand hover:text-brand-hover"
+                    className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-signal hover:text-signal"
                   >
-                    Manage stops →
+                    Route spine
+                    <IconArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </Cell>
               </Row>
@@ -128,7 +145,12 @@ export default function PanelRoutesPage() {
         )}
       </Table>
 
-      <AdminModal isOpen={isOpen} onClose={closeModal} title="Create route">
+      <SlideOverDrawer
+        isOpen={isOpen}
+        onClose={closeDrawer}
+        title="Create Route Corridor"
+        subtitle="Name the route first, then sequence its terminals on the route spine."
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
           {formError && <Alert>{formError}</Alert>}
 
@@ -142,23 +164,28 @@ export default function PanelRoutesPage() {
               required
               value={routeName}
               onChange={(e) => setRouteName(e.target.value)}
-              placeholder="e.g. Jakarta - Bandung"
+              placeholder="e.g. Jakarta – Bandung – Cirebon"
               className="input"
             />
-            <p className="mt-1.5 text-xs text-fg-subtle">
-              You&apos;ll add the stop sequence next, from the route&apos;s Manage stops page.
+            <p className="mt-1.5 text-xs text-ink-secondary">
+              Next, open the route spine editor to sequence boarding and alighting stops.
             </p>
           </div>
 
-          <button
-            type="submit"
-            disabled={isSubmitting || routeName.trim() === ""}
-            className="btn-primary w-full"
-          >
-            {isSubmitting ? "Creating…" : "Create route"}
-          </button>
+          <div className="mt-2 flex gap-2.5 border-t border-line pt-4">
+            <button type="button" onClick={closeDrawer} className="btn-ghost flex-1">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || routeName.trim() === ""}
+              className="btn-primary flex-1"
+            >
+              {isSubmitting ? "Creating…" : "Create route"}
+            </button>
+          </div>
         </form>
-      </AdminModal>
+      </SlideOverDrawer>
     </div>
   );
 }

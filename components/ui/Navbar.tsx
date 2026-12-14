@@ -4,6 +4,27 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { IconDashboard, IconLogOut, IconTicket, IconUser } from "./Icons";
+
+export function BrandMark({ dark = false }: { dark?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <span
+        aria-hidden="true"
+        className="flex h-7 w-7 items-center justify-center rounded-md bg-signal font-mono text-xs font-bold tracking-tighter text-white"
+      >
+        TY
+      </span>
+      <span
+        className={`text-lg font-extrabold tracking-[-0.03em] ${
+          dark ? "text-white" : "text-ink"
+        }`}
+      >
+        TAYO
+      </span>
+    </span>
+  );
+}
 
 export function Navbar() {
   const { user, loading, logout } = useAuth();
@@ -13,65 +34,126 @@ export function Navbar() {
 
   async function handleLogout() {
     setSigningOut(true);
-    await logout();
-    router.push("/");
-    router.refresh();
+    try {
+      await logout();
+      router.push("/");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
   }
 
-  return (
-    <nav className="sticky top-0 z-40 border-b border-line bg-ink/85 backdrop-blur">
-      <div className="mx-auto flex max-w-2xl items-center justify-between gap-4 px-4 py-3">
-        <Link href="/" className="text-lg font-bold tracking-tight text-fg">
-          TAYO
-        </Link>
+  const isBoard = pathname === "/" || pathname.startsWith("/trips");
+  const isTickets = pathname.startsWith("/bookings");
 
-        <div className="flex items-center gap-1 text-sm">
+  return (
+    <header className="no-print sticky top-0 z-40 border-b border-line bg-paper/95">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-6">
+          <Link
+            href="/"
+            className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+          >
+            <BrandMark />
+          </Link>
+
+          <nav aria-label="Primary" className="hidden items-center gap-1 sm:flex">
+            <Link
+              href="/"
+              aria-current={isBoard ? "page" : undefined}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                isBoard
+                  ? "bg-surface text-ink shadow-[inset_0_0_0_1px_#E5E2D9]"
+                  : "text-ink-secondary hover:bg-paper-muted hover:text-ink"
+              }`}
+            >
+              Departures
+            </Link>
+            {user && (
+              <Link
+                href="/bookings"
+                aria-current={isTickets ? "page" : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                  isTickets
+                    ? "bg-surface text-ink shadow-[inset_0_0_0_1px_#E5E2D9]"
+                    : "text-ink-secondary hover:bg-paper-muted hover:text-ink"
+                }`}
+              >
+                <IconTicket className="h-3.5 w-3.5" />
+                My Tickets
+              </Link>
+            )}
+            {user?.role === "admin" && (
+              <Link
+                href="/panel"
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-paper-muted hover:text-ink"
+              >
+                <IconDashboard className="h-3.5 w-3.5" />
+                Dispatch
+              </Link>
+            )}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-sm">
           {loading ? (
-            <div className="skeleton h-8 w-28" aria-hidden="true" />
+            <div className="skeleton h-9 w-32 rounded-lg" aria-hidden="true" />
           ) : user ? (
             <>
+              <Link
+                href="/bookings"
+                aria-current={isTickets ? "page" : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold sm:hidden ${
+                  isTickets
+                    ? "border border-line bg-surface text-ink"
+                    : "text-ink-secondary hover:bg-paper-muted hover:text-ink"
+                }`}
+              >
+                <IconTicket className="h-3.5 w-3.5" />
+                Tickets
+              </Link>
               {user.role === "admin" && (
                 <Link
                   href="/panel"
-                  className="rounded-lg px-3 py-2 font-medium text-fg-muted hover:bg-surface-hover hover:text-fg"
+                  className="inline-flex items-center gap-1 rounded-lg border border-line bg-obsidian px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-obsidian-hover sm:hidden"
                 >
-                  Panel
+                  Dispatch
                 </Link>
               )}
-              <Link
-                href="/bookings"
-                aria-current={pathname.startsWith("/bookings") ? "page" : undefined}
-                className={`rounded-lg px-3 py-2 font-medium hover:bg-surface-hover hover:text-fg ${
-                  pathname.startsWith("/bookings") ? "text-fg" : "text-fg-muted"
-                }`}
-              >
-                My Bookings
-              </Link>
+              <div className="hidden items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 sm:inline-flex">
+                <IconUser className="h-3.5 w-3.5 text-ink-caption" />
+                <span className="max-w-[140px] truncate text-xs font-medium text-ink">
+                  {user.name || user.email}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={handleLogout}
                 disabled={signingOut}
-                className="rounded-lg px-3 py-2 font-medium text-fg-muted hover:bg-surface-hover
-                           hover:text-fg disabled:opacity-50"
+                aria-label="Sign out"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-line-strong hover:text-ink disabled:opacity-50"
               >
-                {signingOut ? "Signing out…" : "Sign out"}
+                <IconLogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {signingOut ? "Signing out…" : "Sign out"}
+                </span>
               </button>
             </>
           ) : (
             <>
               <Link
                 href="/login"
-                className="rounded-lg px-3 py-2 font-medium text-fg-muted hover:bg-surface-hover hover:text-fg"
+                className="rounded-lg px-3 py-2 text-sm font-medium text-ink-secondary transition-colors hover:bg-paper-muted hover:text-ink"
               >
                 Sign in
               </Link>
-              <Link href="/register" className="btn-primary min-h-9 px-3 py-1.5">
-                Sign up
+              <Link href="/register" className="btn-primary min-h-9 px-3.5 py-1.5 text-xs sm:text-sm">
+                Create account
               </Link>
             </>
           )}
         </div>
       </div>
-    </nav>
+    </header>
   );
 }
