@@ -4,26 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { IconDashboard, IconLogOut, IconTicket, IconUser } from "./Icons";
+import { IconDashboard, IconLogOut, IconSwap, IconTicket, IconUser } from "./Icons";
+import { TayoBrand } from "./TayoBrand";
 
 export function BrandMark({ dark = false }: { dark?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-2.5">
-      <span
-        aria-hidden="true"
-        className="flex h-7 w-7 items-center justify-center rounded-md bg-signal font-mono text-xs font-bold tracking-tighter text-white"
-      >
-        TY
-      </span>
-      <span
-        className={`text-lg font-extrabold tracking-[-0.03em] ${
-          dark ? "text-white" : "text-ink"
-        }`}
-      >
-        TAYO
-      </span>
-    </span>
-  );
+  return <TayoBrand variant={dark ? "dispatch" : "horizontal"} />;
 }
 
 export function Navbar() {
@@ -44,6 +29,7 @@ export function Navbar() {
   }
 
   const isBoard = pathname === "/" || pathname.startsWith("/trips");
+  const isMarket = pathname.startsWith("/marketplace");
   const isTickets = pathname.startsWith("/bookings");
 
   return (
@@ -52,9 +38,10 @@ export function Navbar() {
         <div className="flex items-center gap-6">
           <Link
             href="/"
+            aria-label="TAYO Departure Board"
             className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
           >
-            <BrandMark />
+            <TayoBrand variant="horizontal" />
           </Link>
 
           <nav aria-label="Primary" className="hidden items-center gap-1 sm:flex">
@@ -68,6 +55,18 @@ export function Navbar() {
               }`}
             >
               Departures
+            </Link>
+            <Link
+              href="/marketplace"
+              aria-current={isMarket ? "page" : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                isMarket
+                  ? "bg-surface text-ink shadow-[inset_0_0_0_1px_#E5E2D9]"
+                  : "text-ink-secondary hover:bg-paper-muted hover:text-ink"
+              }`}
+            >
+              <IconSwap className="h-3.5 w-3.5" />
+              Resale Market
             </Link>
             {user && (
               <Link
@@ -96,6 +95,18 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-1.5 text-sm">
+          <Link
+            href="/marketplace"
+            aria-current={isMarket ? "page" : undefined}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold sm:hidden ${
+              isMarket
+                ? "border border-line bg-surface text-ink"
+                : "text-ink-secondary hover:bg-paper-muted hover:text-ink"
+            }`}
+          >
+            <IconSwap className="h-3.5 w-3.5" />
+            Resale
+          </Link>
           {loading ? (
             <div className="skeleton h-9 w-32 rounded-lg" aria-hidden="true" />
           ) : user ? (

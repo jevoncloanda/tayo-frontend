@@ -3,7 +3,14 @@
 import type { BusInfo, SeatWithStatus } from "@/types";
 import { IconSteeringWheel } from "./Icons";
 
-export type VisualSeatState = "available" | "reusable" | "selected" | "held" | "urgent" | "booked";
+export type VisualSeatState =
+  | "available"
+  | "reusable"
+  | "resale"
+  | "selected"
+  | "held"
+  | "urgent"
+  | "booked";
 
 export interface BusCabinMapProps {
   seats: SeatWithStatus[];
@@ -19,6 +26,11 @@ export interface BusCabinMapProps {
    * but occupied on another leg of the route (rendered in Transit Teal #0D9488).
    */
   reusableSeatIds?: ReadonlySet<string>;
+  /**
+   * Set of seat IDs currently listed for peer-to-peer resale on the passenger's
+   * selected segment (rendered with a Signal Vermilion dashed border).
+   */
+  resaleSeatIds?: ReadonlySet<string>;
   /**
    * Optional per-seat hover/title notes (e.g., segment occupancy info in admin
    * inspector or reusable note for passenger).
@@ -38,13 +50,15 @@ function resolveSeatState(
   selectedSeatId: string | null | undefined,
   isHeld: boolean | undefined,
   isHoldUrgent: boolean | undefined,
-  reusableSeatIds: ReadonlySet<string> | undefined
+  reusableSeatIds: ReadonlySet<string> | undefined,
+  resaleSeatIds: ReadonlySet<string> | undefined
 ): VisualSeatState {
   if (seat.id === selectedSeatId) {
     if (isHeld && isHoldUrgent) return "urgent";
     if (isHeld) return "held";
     return "selected";
   }
+  if (resaleSeatIds?.has(seat.id)) return "resale";
   if (seat.status === "booked") return "booked";
   if (reusableSeatIds?.has(seat.id)) return "reusable";
   return "available";
@@ -73,6 +87,8 @@ function SeatSilhouette({
       "border-line-strong bg-surface text-ink hover:border-signal hover:bg-signal-soft/70",
     reusable:
       "border-teal bg-teal-soft text-teal-dark hover:border-teal-dark hover:bg-teal/15",
+    resale:
+      "border-dashed border-signal bg-signal-soft text-signal hover:border-signal-hover hover:bg-signal/15",
     selected: "border-hold bg-hold-soft text-ink ring-2 ring-hold/30",
     held: "border-hold bg-hold-soft text-ink ring-2 ring-hold/35",
     urgent: "border-urgent bg-urgent-soft text-urgent-dark ring-2 ring-urgent/30",
@@ -84,6 +100,7 @@ function SeatSilhouette({
   const headrestStyles: Record<VisualSeatState, string> = {
     available: "bg-paper-muted border-line-strong",
     reusable: "bg-teal border-teal",
+    resale: "bg-signal border-signal",
     selected: "bg-hold border-hold",
     held: "bg-hold border-hold",
     urgent: "bg-urgent border-urgent",
@@ -93,6 +110,7 @@ function SeatSilhouette({
   const stateLabel: Record<VisualSeatState, string> = {
     available: "available",
     reusable: "available for your segment (occupied on another leg)",
+    resale: "listed for peer-to-peer resale at face value",
     selected: "selected",
     held: "held for your session",
     urgent: "held, expiring soon",
@@ -120,11 +138,17 @@ function SeatSilhouette({
         aria-hidden="true"
         className={`absolute top-1 h-1.5 w-7 rounded-full border transition-colors ${headrestStyles[state]}`}
       />
-      {/* Segment-reusable corner marker */}
+      {/* Segment-reusable or resale corner marker */}
       {state === "reusable" && (
         <span
           aria-hidden="true"
           className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-teal"
+        />
+      )}
+      {state === "resale" && (
+        <span
+          aria-hidden="true"
+          className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-signal"
         />
       )}
       <span className="font-mono text-[11px] font-semibold leading-none tracking-tight tabular-nums">
@@ -147,6 +171,7 @@ export function BusCabinMap({
   isHeld = false,
   isHoldUrgent = false,
   reusableSeatIds,
+  resaleSeatIds,
   seatNotes,
   allowSelectBooked = false,
   previewOnly = false,
@@ -252,10 +277,14 @@ export function BusCabinMap({
                       selectedSeatId,
                       isHeld,
                       isHoldUrgent,
-                      reusableSeatIds
+                      reusableSeatIds,
+                      resaleSeatIds
                     );
                     const interactive =
-                      !previewOnly && (seat.status !== "booked" || allowSelectBooked);
+                      !previewOnly &&
+                      (seat.status !== "booked" ||
+                        allowSelectBooked ||
+                        Boolean(resaleSeatIds?.has(seat.id)));
                     const isAfterAisle =
                       bus.columns_left > 0 && seat.seat_column === bus.columns_left + 1;
 
@@ -310,14 +339,18 @@ export function BusCabinMap({
 /** Consistent seat state legend matching BusCabinMap tokens. */
 export function BusCabinLegend({
   showReusable = false,
+  showResale = false,
   selectedLabel = "Held / Selected",
   bookedLabel = "Occupied",
   reusableLabel = "Segment-reusable",
+  resaleLabel = "Resale seat",
 }: {
   showReusable?: boolean;
+  showResale?: boolean;
   selectedLabel?: string;
   bookedLabel?: string;
   reusableLabel?: string;
+  resaleLabel?: string;
 }) {
   const items = [
     {
@@ -331,6 +364,15 @@ export function BusCabinLegend({
             label: reusableLabel,
             swatch: "border-teal bg-teal-soft",
             cap: "bg-teal",
+          },
+        ]
+      : []),
+    ...(showResale
+      ? [
+          {
+            label: resaleLabel,
+            swatch: "border-dashed border-signal bg-signal-soft",
+            cap: "bg-signal",
           },
         ]
       : []),

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
-import { BrandMark } from "@/components/ui/Navbar";
+import { TayoBrand } from "@/components/ui/TayoBrand";
 import {
   IconArrowLeft,
   IconBus,
@@ -47,12 +47,14 @@ export function PanelSidebar() {
 
   const navContent = (
     <div className="flex h-full flex-col bg-obsidian text-white">
-      <div className="flex items-center justify-between border-b border-obsidian-line px-5 py-5">
-        <Link href="/panel" onClick={() => setMobileOpen(false)} className="flex flex-col gap-1">
-          <BrandMark dark />
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8A909E]">
-            Dispatch Console
-          </span>
+      <div className="flex items-center justify-between border-b border-obsidian-line px-4 py-4">
+        <Link
+          href="/panel"
+          onClick={() => setMobileOpen(false)}
+          aria-label="TAYO Dispatch Console"
+          className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+        >
+          <TayoBrand variant="dispatch" />
         </Link>
         <button
           type="button"
@@ -127,11 +129,8 @@ export function PanelSidebar() {
     <>
       {/* Mobile Top Bar */}
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-obsidian-line bg-obsidian px-4 py-3 text-white md:hidden">
-        <Link href="/panel" className="flex items-center gap-2.5">
-          <BrandMark dark />
-          <span className="rounded bg-obsidian-surface px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#B5BBC8]">
-            Dispatch
-          </span>
+        <Link href="/panel" aria-label="TAYO Dispatch Console">
+          <TayoBrand variant="dispatch-compact" />
         </Link>
         <button
           type="button"

@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { tripsApi } from "@/lib/api/trips";
 import { seatHoldsApi } from "@/lib/api/seatHolds";
+import { resaleApi } from "@/lib/api/resale";
 import { errorStatus, isApiError } from "@/lib/api/client";
 import {
   deriveStationCode,
@@ -27,9 +28,10 @@ import {
   IconClock,
   IconLock,
   IconRefresh,
+  IconSwap,
   IconX,
 } from "@/components/ui/Icons";
-import type { SeatHold, SeatWithStatus, TripDetail } from "@/types";
+import type { ResaleListingDetail, SeatHold, SeatWithStatus, TripDetail } from "@/types";
 
 interface RecoveryNotice {
   kind: "conflict" | "expired" | "error";
@@ -56,10 +58,12 @@ function TripSeatsContent() {
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [seats, setSeats] = useState<SeatWithStatus[]>([]);
   const [fullRouteSeats, setFullRouteSeats] = useState<SeatWithStatus[] | null>(null);
+  const [resaleListings, setResaleListings] = useState<ResaleListingDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
   const [selectedSeat, setSelectedSeat] = useState<SeatWithStatus | null>(null);
+  const [selectedResale, setSelectedResale] = useState<ResaleListingDetail | null>(null);
   const [hoveredSeat, setHoveredSeat] = useState<SeatWithStatus | null>(null);
   const [hold, setHold] = useState<SeatHold | null>(null);
   const [holdDurationSeconds, setHoldDurationSeconds] = useState(HOLD_TOTAL_SECONDS);
@@ -67,21 +71,27 @@ function TripSeatsContent() {
   const [releasing, setReleasing] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [booking, setBooking] = useState(false);
+  const [claimingResale, setClaimingResale] = useState(false);
   const [recovery, setRecovery] = useState<RecoveryNotice | null>(null);
 
   const holdInFlightRef = useRef(false);
   const bookingInFlightRef = useRef(false);
   const bookingAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const resaleClaimAttemptRef = useRef<{ listingId: string; key: string } | null>(null);
 
   const refreshSeatAvailability = useCallback(
     async (tripDetail: TripDetail | null) => {
       if (!fromStopId || !toStopId) return;
       try {
-        const segmentSeats = await tripsApi.seats(tripId, {
-          from_stop_id: fromStopId,
-          to_stop_id: toStopId,
-        });
+        const [segmentSeats, openResale] = await Promise.all([
+          tripsApi.seats(tripId, {
+            from_stop_id: fromStopId,
+            to_stop_id: toStopId,
+          }),
+          resaleApi.list({ trip_id: tripId }).catch(() => null),
+        ]);
         setSeats(segmentSeats);
+        if (openResale) setResaleListings(openResale);
 
         const ordered = [...(tripDetail?.stops ?? [])].sort(
           (a, b) => a.stop_order - b.stop_order
@@ -115,11 +125,13 @@ function TripSeatsContent() {
     Promise.all([
       tripsApi.get(tripId),
       tripsApi.seats(tripId, { from_stop_id: fromStopId, to_stop_id: toStopId }),
+      resaleApi.list({ trip_id: tripId }).catch(() => [] as ResaleListingDetail[]),
     ])
-      .then(async ([tripRes, seatsRes]) => {
+      .then(async ([tripRes, seatsRes, resaleRes]) => {
         if (cancelled) return;
         setTrip(tripRes);
         setSeats(seatsRes);
+        setResaleListings(resaleRes);
 
         // If this is a multi-stop route and user chose a sub-segment, query full-route
         // occupancy once to truthfully highlight segment-reusable seats in Transit Teal.
@@ -181,10 +193,34 @@ function TripSeatsContent() {
     return set;
   }, [seats, fullRouteSeats]);
 
+  // Open resale listings matching the passenger's exact selected segment.
+  const resaleBySeatId = useMemo(() => {
+    const map = new Map<string, ResaleListingDetail>();
+    if (!fromStopId || !toStopId) return map;
+    for (const listing of resaleListings) {
+      if (
+        listing.status === "open" &&
+        listing.origin_stop.id === fromStopId &&
+        listing.destination_stop.id === toStopId
+      ) {
+        map.set(listing.seat.id, listing);
+      }
+    }
+    return map;
+  }, [resaleListings, fromStopId, toStopId]);
+
+  const resaleSeatIds = useMemo(() => new Set(resaleBySeatId.keys()), [resaleBySeatId]);
+
   const seatNotes = useMemo(() => {
     const notes = new Map<string, string>();
     for (const seat of seats) {
-      if (seat.status === "booked") {
+      const resale = resaleBySeatId.get(seat.id);
+      if (resale) {
+        notes.set(
+          seat.id,
+          `Resale seat · face value ${formatPrice(resale.asking_price)} · click to claim`
+        );
+      } else if (seat.status === "booked") {
         notes.set(seat.id, "Occupied on your selected segment");
       } else if (reusableSeatIds.has(seat.id)) {
         notes.set(seat.id, "Available for your segment · occupied on another leg");
@@ -193,7 +229,7 @@ function TripSeatsContent() {
       }
     }
     return notes;
-  }, [seats, reusableSeatIds]);
+  }, [seats, reusableSeatIds, resaleBySeatId]);
 
   const availableCount = seats.filter((s) => s.status === "available").length;
 
@@ -242,11 +278,46 @@ function TripSeatsContent() {
     ) {
       return;
     }
+
+    // Check if the passenger clicked a seat listed for peer-to-peer resale.
+    const resaleListing = resaleBySeatId.get(seat.id);
+    if (resaleListing) {
+      if (selectedResale?.id === resaleListing.id) return;
+      setRecovery(null);
+      if (hold) {
+        holdInFlightRef.current = true;
+        setReleasing(true);
+        try {
+          await seatHoldsApi.release(hold.id);
+          setHold(null);
+          bookingAttemptRef.current = null;
+        } catch {
+          setRecovery({
+            kind: "error",
+            title: "Could not switch to resale seat",
+            detail: "Unable to release your current seat hold. Release it first, then select the resale seat.",
+          });
+          return;
+        } finally {
+          holdInFlightRef.current = false;
+          setReleasing(false);
+        }
+      }
+      setSelectedSeat(seat);
+      setSelectedResale(resaleListing);
+      if (resaleClaimAttemptRef.current?.listingId !== resaleListing.id) {
+        resaleClaimAttemptRef.current = { listingId: resaleListing.id, key: crypto.randomUUID() };
+      }
+      return;
+    }
+
     if (selectedSeat?.id === seat.id && hold) return;
 
     holdInFlightRef.current = true;
     setHolding(true);
     setRecovery(null);
+    setSelectedResale(null);
+    resaleClaimAttemptRef.current = null;
     let releasedExisting = !hold;
 
     try {
@@ -389,6 +460,77 @@ function TripSeatsContent() {
     }
   }
 
+  async function handleClaimResale() {
+    if (!selectedResale || !selectedSeat || bookingInFlightRef.current) return;
+    bookingInFlightRef.current = true;
+    setClaimingResale(true);
+    setRecovery(null);
+
+    if (resaleClaimAttemptRef.current?.listingId !== selectedResale.id) {
+      resaleClaimAttemptRef.current = {
+        listingId: selectedResale.id,
+        key: crypto.randomUUID(),
+      };
+    }
+
+    try {
+      const created = await resaleApi.claim(
+        selectedResale.id,
+        resaleClaimAttemptRef.current.key
+      );
+      resaleClaimAttemptRef.current = null;
+      router.push(`/bookings/${created.id}?claimed=true`);
+    } catch (err) {
+      const status = errorStatus(err);
+      if (status === 401) {
+        router.push(
+          `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`
+        );
+        return;
+      }
+      if (status === 409 && isApiError(err) && err.message.includes("idempotency key")) {
+        resaleClaimAttemptRef.current = {
+          listingId: selectedResale.id,
+          key: crypto.randomUUID(),
+        };
+        setRecovery({
+          kind: "error",
+          title: "Transfer request reset",
+          detail: "Click Claim Resale Seat again to complete your transfer.",
+        });
+      } else if (status === 409) {
+        const lostSeat = selectedSeat.seat_number;
+        setSelectedResale(null);
+        setSelectedSeat(null);
+        resaleClaimAttemptRef.current = null;
+        setRecovery({
+          kind: "conflict",
+          title: `Resale seat ${lostSeat} is no longer available`,
+          detail:
+            "This seat was just claimed by another passenger or removed by the seller. The cabin map has been refreshed.",
+        });
+        void refreshSeatAvailability(trip);
+      } else if (status === 422 && isApiError(err) && err.code === "cannot_claim_own_listing") {
+        setRecovery({
+          kind: "error",
+          title: "This is your own resale listing",
+          detail:
+            "You cannot claim a seat you listed. To keep it, cancel your listing from your boarding pass.",
+        });
+      } else {
+        setRecovery({
+          kind: "error",
+          title: "Resale transfer failed",
+          detail: isApiError(err)
+            ? err.message
+            : "Something went wrong while claiming this resale seat. Please try again.",
+        });
+      }
+      bookingInFlightRef.current = false;
+      setClaimingResale(false);
+    }
+  }
+
   if (!fromStopId || !toStopId) return null;
 
   const isUrgent = Boolean(hold && remainingSeconds > 0 && remainingSeconds < 60);
@@ -478,7 +620,10 @@ function TripSeatsContent() {
 
             {/* Legend & Hovered Seat Readout */}
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <BusCabinLegend showReusable={reusableSeatIds.size > 0} />
+              <BusCabinLegend
+                showReusable={reusableSeatIds.size > 0}
+                showResale={resaleSeatIds.size > 0}
+              />
 
               <div
                 aria-live="polite"
@@ -511,6 +656,7 @@ function TripSeatsContent() {
                   isHeld={Boolean(hold)}
                   isHoldUrgent={isUrgent}
                   reusableSeatIds={reusableSeatIds}
+                  resaleSeatIds={resaleSeatIds}
                   seatNotes={seatNotes}
                   onSeatSelect={selectSeat}
                   onSeatHover={setHoveredSeat}
@@ -524,11 +670,33 @@ function TripSeatsContent() {
                 for your <strong className="font-semibold">{fromCode} → {toCode}</strong> segment.
               </p>
             )}
+            {resaleSeatIds.size > 0 && (
+              <p className="mt-4 rounded-xl border border-dashed border-signal bg-signal-soft px-4 py-2.5 text-xs text-ink">
+                <strong className="font-mono font-semibold text-signal">
+                  {resaleSeatIds.size} resale {resaleSeatIds.size === 1 ? "seat" : "seats"}
+                </strong>{" "}
+                listed by other passengers for <strong className="font-semibold">{fromCode} → {toCode}</strong>.
+                Click any dashed vermilion seat to claim an instant face-value transfer.
+              </p>
+            )}
           </section>
 
-          {/* Right Column: Sticky Live Boarding Pass */}
+          {/* Right Column: Sticky Live Boarding Pass / Resale Transfer Ticket */}
           <aside className="lg:sticky lg:top-20" aria-label="Live boarding pass">
             <TicketCard>
+              {/* Resale Transfer Strip */}
+              {selectedResale && selectedSeat && (
+                <div className="rounded-t-2xl border-b border-dashed border-signal bg-signal-soft px-5 py-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-signal">
+                      <IconSwap className="h-3.5 w-3.5" />
+                      Resale Seat {selectedSeat.seat_number} · Face-value transfer
+                    </span>
+                    <StatusBadge status="listed" />
+                  </div>
+                </div>
+              )}
+
               {/* Active Hold Countdown Strip */}
               {hold && selectedSeat && (
                 <div
@@ -578,13 +746,15 @@ function TripSeatsContent() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold tracking-tight text-ink">
-                      Boarding Pass Preview
+                      {selectedResale ? "Resale Transfer Ticket" : "Boarding Pass Preview"}
                     </h2>
                     <p className="mt-0.5 font-mono text-xs text-ink-caption tabular-nums">
                       {formatShortDate(trip.departure_time)}
                     </p>
                   </div>
-                  {hold ? (
+                  {selectedResale ? (
+                    <StatusBadge status="listed" />
+                  ) : hold ? (
                     <StatusBadge status="held" />
                   ) : holding ? (
                     <span className="rounded-md border border-line bg-paper px-2 py-0.5 font-mono text-[11px] font-semibold uppercase text-ink-secondary">
@@ -703,14 +873,47 @@ function TripSeatsContent() {
               <div className="p-5 sm:p-6">
                 <div className="flex items-baseline justify-between gap-4">
                   <span className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-secondary">
-                    Total Fare
+                    {selectedResale ? "Face-Value Fare" : "Total Fare"}
                   </span>
                   <span className="font-mono text-2xl font-bold text-ink tabular-nums">
-                    {formatPrice(trip.price)}
+                    {formatPrice(selectedResale ? selectedResale.asking_price : trip.price)}
                   </span>
                 </div>
 
-                {selectedSeat ? (
+                {selectedResale && selectedSeat ? (
+                  <div className="mt-4 space-y-2.5">
+                    <p className="rounded-lg border border-teal-border bg-teal-soft px-3 py-2 text-xs text-teal-dark">
+                      Instant atomic transfer — issues a{" "}
+                      <span className="font-mono font-semibold">CONFIRMED</span> boarding pass
+                      immediately.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleClaimResale}
+                      disabled={claimingResale}
+                      className="btn-primary w-full"
+                    >
+                      <IconSwap className="h-4 w-4" />
+                      {claimingResale
+                        ? "Transferring seat…"
+                        : `Claim Resale Seat ${selectedSeat.seat_number}`}
+                    </button>
+                    {!claimingResale && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedResale(null);
+                          setSelectedSeat(null);
+                          resaleClaimAttemptRef.current = null;
+                        }}
+                        className="btn-ghost w-full min-h-10 text-xs"
+                      >
+                        <IconX className="h-3.5 w-3.5" />
+                        Clear selection
+                      </button>
+                    )}
+                  </div>
+                ) : selectedSeat ? (
                   <div className="mt-4 space-y-2.5">
                     <button
                       type="button"
@@ -760,31 +963,48 @@ function TripSeatsContent() {
                 <span className="font-mono text-sm font-bold text-ink tabular-nums">
                   Seat {selectedSeat.seat_number}
                 </span>
-                {hold && (
-                  <span
-                    className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
-                      isUrgent
-                        ? "bg-urgent-soft text-urgent"
-                        : "bg-hold-soft text-hold-dark"
-                    }`}
-                  >
-                    {formatCountdown(remainingSeconds)}
+                {selectedResale ? (
+                  <span className="rounded border border-dashed border-signal bg-signal-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-signal">
+                    RESALE
                   </span>
+                ) : (
+                  hold && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                        isUrgent
+                          ? "bg-urgent-soft text-urgent"
+                          : "bg-hold-soft text-hold-dark"
+                      }`}
+                    >
+                      {formatCountdown(remainingSeconds)}
+                    </span>
+                  )
                 )}
               </div>
               <p className="font-mono text-xs font-semibold text-ink-secondary tabular-nums">
-                {formatPrice(trip.price)}
+                {formatPrice(selectedResale ? selectedResale.asking_price : trip.price)}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleBook}
-              disabled={booking || !hold || holding || releasing}
-              className="btn-primary shrink-0 px-5"
-            >
-              {booking ? "Confirming…" : hold ? "Confirm Booking" : "Locking…"}
-            </button>
+            {selectedResale ? (
+              <button
+                type="button"
+                onClick={handleClaimResale}
+                disabled={claimingResale}
+                className="btn-primary shrink-0 px-5"
+              >
+                {claimingResale ? "Claiming…" : "Claim Resale Seat"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleBook}
+                disabled={booking || !hold || holding || releasing}
+                className="btn-primary shrink-0 px-5"
+              >
+                {booking ? "Confirming…" : hold ? "Confirm Booking" : "Locking…"}
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -4,7 +4,8 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { bookingsApi } from "@/lib/api/bookings";
-import { errorStatus } from "@/lib/api/client";
+import { resaleApi } from "@/lib/api/resale";
+import { errorStatus, isApiError } from "@/lib/api/client";
 import {
   deriveStationCode,
   formatBookingCode,
@@ -15,6 +16,7 @@ import {
   formatTime,
 } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { TayoBrand } from "@/components/ui/TayoBrand";
 import { TicketCard, TicketPerforation } from "@/components/ui/TicketCard";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
@@ -22,6 +24,7 @@ import {
   IconArrowLeft,
   IconArrowRight,
   IconPrinter,
+  IconSwap,
   IconTicket,
 } from "@/components/ui/Icons";
 import type { Booking } from "@/types";
@@ -64,6 +67,7 @@ function BookingDetailContent() {
   const searchParams = useSearchParams();
   const bookingId = params.id;
   const justBooked = searchParams.get("booked") === "true";
+  const justClaimed = searchParams.get("claimed") === "true";
 
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,6 +76,13 @@ function BookingDetailContent() {
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
+
+  // Resale listing state
+  const [confirmingResale, setConfirmingResale] = useState(false);
+  const [resaleBusy, setResaleBusy] = useState(false);
+  const [resaleNotice, setResaleNotice] = useState<{ tone: "error" | "success"; text: string } | null>(
+    null
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -122,6 +133,110 @@ function BookingDetailContent() {
     }
   }
 
+  async function handleListForResale() {
+    if (!booking || resaleBusy) return;
+    setResaleBusy(true);
+    setResaleNotice(null);
+    try {
+      const created = await resaleApi.create(booking.id);
+      setBooking((prev) =>
+        prev
+          ? {
+              ...prev,
+              resale: {
+                listing_id: created.id,
+                status: created.status,
+                asking_price: created.asking_price,
+                listed_at: created.created_at,
+                acquired_from_listing_id: prev.resale?.acquired_from_listing_id,
+              },
+            }
+          : prev
+      );
+      setConfirmingResale(false);
+      setResaleNotice({
+        tone: "success",
+        text: "Your seat is now live on the Resale Marketplace at face value. It remains yours until another passenger claims it.",
+      });
+    } catch (err) {
+      const status = errorStatus(err);
+      if (status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(`/bookings/${bookingId}`)}`);
+        return;
+      }
+      if (status === 409) {
+        const refreshed = await bookingsApi.get(bookingId).catch(() => null);
+        if (refreshed) setBooking(refreshed);
+        setConfirmingResale(false);
+        setResaleNotice({
+          tone: "error",
+          text: isApiError(err)
+            ? err.message
+            : "This booking already has an active resale listing.",
+        });
+      } else {
+        setResaleNotice({
+          tone: "error",
+          text: isApiError(err)
+            ? err.message
+            : "Unable to list this seat for resale. Please try again.",
+        });
+      }
+    } finally {
+      setResaleBusy(false);
+    }
+  }
+
+  async function handleCancelResaleListing() {
+    const listingId = booking?.resale?.listing_id;
+    if (!listingId || resaleBusy) return;
+    setResaleBusy(true);
+    setResaleNotice(null);
+    try {
+      const updated = await resaleApi.cancel(listingId);
+      setBooking((prev) =>
+        prev
+          ? {
+              ...prev,
+              resale: {
+                ...prev.resale,
+                status: updated.status,
+                cancelled_at: updated.cancelled_at,
+              },
+            }
+          : prev
+      );
+      setResaleNotice({
+        tone: "success",
+        text: "Resale listing cancelled. Your seat is no longer on the marketplace and remains confirmed for you.",
+      });
+    } catch (err) {
+      const status = errorStatus(err);
+      if (status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(`/bookings/${bookingId}`)}`);
+        return;
+      }
+      if (status === 409) {
+        // Buyer may have claimed the seat milliseconds earlier — reload authoritative booking state.
+        const refreshed = await bookingsApi.get(bookingId).catch(() => null);
+        if (refreshed) setBooking(refreshed);
+        setResaleNotice({
+          tone: "error",
+          text: "This listing could not be cancelled because a buyer already claimed the seat (or the departure cutoff passed).",
+        });
+      } else {
+        setResaleNotice({
+          tone: "error",
+          text: isApiError(err)
+            ? err.message
+            : "Unable to cancel resale listing. Please try again.",
+        });
+      }
+    } finally {
+      setResaleBusy(false);
+    }
+  }
+
   if (notFound) {
     return (
       <div className="mx-auto max-w-md px-4 py-16">
@@ -144,6 +259,12 @@ function BookingDetailContent() {
 
   const fromCode = deriveStationCode(booking?.from_stop?.name, booking?.from_stop?.city);
   const toCode = deriveStationCode(booking?.to_stop?.name, booking?.to_stop?.city);
+  const isUpcomingTrip = Boolean(
+    booking?.trip?.departure_time && Date.parse(booking.trip.departure_time) > Date.now()
+  );
+  const isListedForResale =
+    booking?.status === "confirmed" && booking.resale?.status === "open";
+  const isTransferred = booking?.status === "transferred";
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 pb-safe sm:px-6">
@@ -178,9 +299,75 @@ function BookingDetailContent() {
         </SkeletonGroup>
       ) : (
         <>
-          {justBooked && booking.status !== "cancelled" && (
+          {justClaimed && booking.status === "confirmed" && (
+            <Alert tone="success" className="no-print mt-4">
+              Transfer complete — this verified resale seat is now confirmed under your account.
+            </Alert>
+          )}
+
+          {justBooked && !justClaimed && booking.status !== "cancelled" && (
             <Alert tone="success" className="no-print mt-4">
               Your seat is reserved and your digital boarding pass is ready below.
+            </Alert>
+          )}
+
+          {/* Listed for Resale Banner */}
+          {isListedForResale && (
+            <div className="no-print mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed border-signal bg-signal-soft px-5 py-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status="listed" />
+                  <span className="font-mono text-xs font-bold uppercase tracking-[0.06em] text-signal">
+                    LISTED FOR RESALE
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink">
+                  Listed on the marketplace at face value (
+                  <strong className="font-mono font-bold tabular-nums">
+                    {formatPrice(booking.resale?.asking_price ?? booking.trip.price)}
+                  </strong>
+                  ). Seat{" "}
+                  <strong className="font-mono font-bold">{booking.seat?.seat_number}</strong>{" "}
+                  remains yours until another passenger claims it.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelResaleListing}
+                disabled={resaleBusy}
+                className="btn-ghost shrink-0 min-h-10 border-signal-border bg-surface text-xs font-semibold text-ink hover:border-signal"
+              >
+                {resaleBusy ? "Cancelling…" : "Cancel Listing (Keep Seat)"}
+              </button>
+            </div>
+          )}
+
+          {/* Transferred Stamp Banner */}
+          {isTransferred && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-border bg-teal-soft px-5 py-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status="transferred" />
+                  <span className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-teal-dark">
+                    OWNERSHIP TRANSFERRED
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-teal-dark">
+                  This boarding pass is no longer valid for boarding. Seat{" "}
+                  <strong className="font-mono">{booking.seat?.seat_number}</strong> was transferred
+                  to another passenger via the TAYO Resale Marketplace
+                  {booking.resale?.sold_at ? ` on ${formatDateTime(booking.resale.sold_at)}` : ""}.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {resaleNotice && (
+            <Alert
+              tone={resaleNotice.tone === "success" ? "success" : "error"}
+              className="no-print mt-4"
+            >
+              {resaleNotice.text}
             </Alert>
           )}
 
@@ -189,10 +376,11 @@ function BookingDetailContent() {
             {/* Top Pass Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper/70 px-6 py-4 rounded-t-2xl">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-6 w-6 items-center justify-center rounded bg-signal font-mono text-[10px] font-bold text-white">
-                  TY
+                <TayoBrand variant="ticket" />
+                <span aria-hidden="true" className="text-line-strong">
+                  ·
                 </span>
-                <span className="font-mono text-xs font-bold tracking-[0.08em] text-ink">
+                <span className="font-mono text-xs font-bold tracking-[0.08em] text-ink-secondary">
                   BOARDING PASS
                 </span>
                 <span aria-hidden="true" className="text-line-strong">
@@ -202,7 +390,10 @@ function BookingDetailContent() {
                   {formatBookingCode(booking.id)}
                 </span>
               </div>
-              <StatusBadge status={booking.status} />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isListedForResale && <StatusBadge status="listed" />}
+                <StatusBadge status={booking.status} />
+              </div>
             </div>
 
             {/* Bold Origin -> Destination Header */}
@@ -334,6 +525,69 @@ function BookingDetailContent() {
           </TicketCard>
 
           {cancelError && <Alert className="no-print mt-4">{cancelError}</Alert>}
+
+          {/* Resale Action (upcoming confirmed bookings without an open listing) */}
+          {booking.status === "confirmed" && isUpcomingTrip && !isListedForResale && (
+            <div className="no-print mt-5">
+              {confirmingResale ? (
+                <div className="rounded-xl border border-signal-border bg-surface p-5">
+                  <div className="flex items-center gap-2">
+                    <IconSwap className="h-4 w-4 text-signal" />
+                    <p className="text-sm font-bold text-ink">
+                      List Seat {booking.seat?.seat_number} on the Resale Marketplace?
+                    </p>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                    Your seat will be offered at its original face value (
+                    <strong className="font-mono text-ink tabular-nums">
+                      {formatPrice(booking.trip.price)}
+                    </strong>
+                    ). Your boarding pass stays <span className="font-mono font-semibold">CONFIRMED</span>{" "}
+                    and remains yours until another passenger claims it. You can cancel the listing
+                    anytime before it is claimed.
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleListForResale}
+                      disabled={resaleBusy}
+                      className="btn-primary"
+                    >
+                      {resaleBusy ? "Listing seat…" : "Confirm Face-Value Listing"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingResale(false)}
+                      disabled={resaleBusy}
+                      className="btn-ghost"
+                    >
+                      Keep ticket off market
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line bg-surface px-5 py-4">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Can&apos;t make this departure?</p>
+                    <p className="text-xs text-ink-secondary">
+                      List your confirmed seat for face-value transfer on the Resale Marketplace.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResaleNotice(null);
+                      setConfirmingResale(true);
+                    }}
+                    className="btn-ghost shrink-0 border-signal-border text-signal hover:border-signal hover:bg-signal-soft"
+                  >
+                    <IconSwap className="h-4 w-4" />
+                    List Seat for Resale
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Cancellation Rule Action (pending bookings only) */}
           {booking.status === "pending" && (

@@ -110,7 +110,19 @@ export interface SeatWithStatus {
   status: SeatStatus;
 }
 
-export type BookingStatus = "pending" | "confirmed" | "cancelled";
+export type BookingStatus = "pending" | "confirmed" | "cancelled" | "transferred";
+
+export type ResaleListingStatus = "open" | "sold" | "cancelled" | "expired";
+
+export interface BookingResaleInfo {
+  listing_id?: string;
+  status?: ResaleListingStatus;
+  asking_price?: number;
+  listed_at?: string;
+  sold_at?: string;
+  cancelled_at?: string;
+  acquired_from_listing_id?: string;
+}
 
 export interface BookingUser {
   id: string;
@@ -141,13 +153,59 @@ export interface Booking {
   to_stop: StopInfo;
   status: BookingStatus;
   created_at: string;
+  resale?: BookingResaleInfo | null;
   user?: BookingUser;
 }
 
-// POST /bookings returns the raw DB row instead of the enriched detail above,
-// so only the id is dependable — the caller redirects to the detail page.
+// POST /bookings, POST /seat-holds/:id/confirm, and POST /resale-listings/:id/claim
+// return the raw DB row instead of the enriched detail above, so only the id is
+// dependable — the caller redirects to the detail page.
 export interface CreatedBooking {
   id: string;
   status: BookingStatus;
   created_at: string;
+}
+
+// POST /resale-listings and DELETE /resale-listings/:id
+export interface ResaleListing {
+  id: string;
+  booking_id: string;
+  seller_user_id: string;
+  trip_id: string;
+  seat_id: string;
+  origin_stop_id: string;
+  destination_stop_id: string;
+  asking_price: number;
+  status: ResaleListingStatus;
+  buyer_user_id?: string;
+  buyer_booking_id?: string;
+  created_at: string;
+  updated_at: string;
+  sold_at?: string;
+  cancelled_at?: string;
+}
+
+export interface ResaleSeatInfo {
+  id: string;
+  seat_number: string;
+  seat_row?: string | null;
+  seat_column?: number | null;
+}
+
+// GET /resale-listings, GET /resale-listings/:id, and GET /resale-listings/me
+export interface ResaleListingDetail {
+  id: string;
+  status: ResaleListingStatus;
+  asking_price: number;
+  trip: BookingTrip;
+  bus: BusInfo;
+  seat: ResaleSeatInfo;
+  origin_stop: StopInfo;
+  destination_stop: StopInfo;
+  booking_id?: string;
+  buyer_booking_id?: string;
+  created_at: string;
+  updated_at: string;
+  sold_at?: string;
+  cancelled_at?: string;
 }

@@ -3,13 +3,21 @@ const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 /** A failed API response. Thrown by `apiFetch` so callers can branch on status. */
 export class ApiError extends Error {
   readonly status: number;
+  /** Optional machine-readable error code (e.g., resale_unavailable). */
+  readonly code?: string;
   /** Per-field validation messages, sent by the backend on 400. */
   readonly details?: Record<string, string>;
 
-  constructor(status: number, message: string, details?: Record<string, string>) {
+  constructor(
+    status: number,
+    message: string,
+    details?: Record<string, string>,
+    code?: string
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
     this.details = details;
   }
 }
@@ -75,7 +83,8 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
       typeof payload.error === "string" ? payload.error : `Request failed (${res.status})`,
       typeof payload.details === "object" && payload.details !== null
         ? (payload.details as Record<string, string>)
-        : undefined
+        : undefined,
+      typeof payload.code === "string" ? payload.code : undefined
     );
   }
 

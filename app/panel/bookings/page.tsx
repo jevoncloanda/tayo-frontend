@@ -18,6 +18,7 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "pending", label: "Pending" },
   { value: "confirmed", label: "Confirmed" },
+  { value: "transferred", label: "Transferred" },
   { value: "cancelled", label: "Cancelled" },
 ];
 
@@ -70,7 +71,11 @@ export default function PanelBookingsPage() {
     try {
       const updated = await adminApi.updateBooking(id, { status: next });
       setBookings((prev) =>
-        prev.map((b) => (b.id === id ? { ...b, status: updated?.status ?? next } : b))
+        prev.map((b) =>
+          b.id === id
+            ? { ...b, status: updated?.status ?? next, resale: updated?.resale ?? b.resale }
+            : b
+        )
       );
     } catch {
       setRowErrors((prev) => ({ ...prev, [id]: "Update failed. Try again." }));
@@ -194,7 +199,12 @@ export default function PanelBookingsPage() {
                   {booking.trip ? formatDateTime(booking.trip.departure_time) : "—"}
                 </Cell>
                 <Cell nowrap>
-                  <StatusBadge status={booking.status} />
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge status={booking.status} />
+                    {booking.status === "confirmed" && booking.resale?.status === "open" && (
+                      <StatusBadge status="listed" />
+                    )}
+                  </div>
                 </Cell>
                 <Cell nowrap>
                   <div className="flex items-center gap-1.5">
@@ -209,7 +219,7 @@ export default function PanelBookingsPage() {
                         Confirm
                       </button>
                     )}
-                    {booking.status !== "cancelled" ? (
+                    {booking.status !== "cancelled" && booking.status !== "transferred" ? (
                       <button
                         type="button"
                         onClick={() => updateStatus(booking.id, "cancelled")}

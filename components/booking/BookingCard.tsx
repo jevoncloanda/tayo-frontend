@@ -32,7 +32,10 @@ export function BookingCard({ booking, onClick }: BookingCardProps) {
             <span className="font-mono text-xs font-semibold text-ink-caption tabular-nums">
               {formatBookingCode(booking.id)}
             </span>
-            <StatusBadge status={booking.status} />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {booking.resale?.status === "open" && <StatusBadge status="listed" />}
+              <StatusBadge status={booking.status} />
+            </div>
           </div>
 
           <div className="mt-3 flex items-center gap-3">

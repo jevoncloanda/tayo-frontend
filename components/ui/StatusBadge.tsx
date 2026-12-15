@@ -1,6 +1,12 @@
 import type { BookingStatus } from "@/types";
 
-export type TransitStatus = BookingStatus | "held" | "expired" | "active" | "released";
+export type TransitStatus =
+  | BookingStatus
+  | "held"
+  | "expired"
+  | "active"
+  | "released"
+  | "listed";
 
 const STYLES: Record<TransitStatus, { pill: string; dot: string; label: string }> = {
   confirmed: {
@@ -37,6 +43,16 @@ const STYLES: Record<TransitStatus, { pill: string; dot: string; label: string }
     pill: "border-line bg-paper-muted text-ink-secondary",
     dot: "bg-ink-muted",
     label: "RELEASED",
+  },
+  listed: {
+    pill: "border-signal-border bg-signal-soft text-signal",
+    dot: "bg-signal",
+    label: "LISTED",
+  },
+  transferred: {
+    pill: "border-teal-border bg-teal-soft text-teal-dark",
+    dot: "bg-teal",
+    label: "TRANSFERRED",
   },
 };
 

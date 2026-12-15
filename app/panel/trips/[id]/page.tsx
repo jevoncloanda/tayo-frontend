@@ -114,7 +114,18 @@ export default function PanelTripInspectorPage() {
   );
 
   const activeBookings = useMemo(
-    () => bookings.filter((b) => b.status !== "cancelled"),
+    () => bookings.filter((b) => b.status === "pending" || b.status === "confirmed"),
+    [bookings]
+  );
+
+  const listedCount = useMemo(
+    () =>
+      activeBookings.filter((b) => b.status === "confirmed" && b.resale?.status === "open").length,
+    [activeBookings]
+  );
+
+  const transferredCount = useMemo(
+    () => bookings.filter((b) => b.status === "transferred").length,
     [bookings]
   );
 
@@ -131,11 +142,13 @@ export default function PanelTripInspectorPage() {
     return map;
   }, [activeBookings]);
 
-  // Identify seats occupied ONLY on a partial segment (rendered in Transit Teal in admin map)
-  const { adminDisplaySeats, partialSeatIds, seatNotes } = useMemo(() => {
+  // Identify seats occupied ONLY on a partial segment (rendered in Transit Teal)
+  // and seats currently listed for resale (rendered with dashed Signal Vermilion).
+  const { adminDisplaySeats, partialSeatIds, listedSeatIds, seatNotes } = useMemo(() => {
     const minOrder = orderedStops[0]?.stop_order ?? 1;
     const maxOrder = orderedStops[orderedStops.length - 1]?.stop_order ?? 1;
     const partial = new Set<string>();
+    const listed = new Set<string>();
     const notes = new Map<string, string>();
 
     const normalizedSeats: SeatWithStatus[] = seats.map((seat) => {
@@ -155,8 +168,16 @@ export default function PanelTripInspectorPage() {
         return fromO === minOrder && toO === maxOrder;
       });
 
+      const hasOpenResale = seatBookings.some(
+        (b) => b.status === "confirmed" && b.resale?.status === "open"
+      );
+      if (hasOpenResale) listed.add(seat.id);
+
       const legSummary = seatBookings
-        .map((b) => `${b.from_stop.name} → ${b.to_stop.name}`)
+        .map(
+          (b) =>
+            `${b.from_stop.name} → ${b.to_stop.name}${b.resale?.status === "open" ? " [LISTED]" : ""}`
+        )
         .join(", ");
       notes.set(
         seat.id,
@@ -172,7 +193,12 @@ export default function PanelTripInspectorPage() {
       return { ...seat, status: "booked" };
     });
 
-    return { adminDisplaySeats: normalizedSeats, partialSeatIds: partial, seatNotes: notes };
+    return {
+      adminDisplaySeats: normalizedSeats,
+      partialSeatIds: partial,
+      listedSeatIds: listed,
+      seatNotes: notes,
+    };
   }, [seats, bookingsBySeat, orderedStops, stopOrderById]);
 
   const inspectedSeat = useMemo(
@@ -191,7 +217,15 @@ export default function PanelTripInspectorPage() {
     try {
       const updated = await adminApi.updateBooking(bookingId, { status: next });
       setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? { ...b, status: updated?.status ?? next } : b))
+        prev.map((b) =>
+          b.id === bookingId
+            ? {
+                ...b,
+                status: updated?.status ?? next,
+                resale: updated?.resale ?? b.resale,
+              }
+            : b
+        )
       );
     } catch {
       setManifestError("Unable to update booking status. Try again.");
@@ -337,7 +371,9 @@ export default function PanelTripInspectorPage() {
               <div className="mt-4">
                 <BusCabinLegend
                   showReusable={partialSeatIds.size > 0}
+                  showResale={listedSeatIds.size > 0}
                   reusableLabel="Partial-leg booked"
+                  resaleLabel="Listed for resale"
                   selectedLabel="Inspecting"
                   bookedLabel="Full-route booked"
                 />
@@ -356,6 +392,7 @@ export default function PanelTripInspectorPage() {
                     bus={trip.bus}
                     selectedSeatId={inspectedSeatId}
                     reusableSeatIds={partialSeatIds}
+                    resaleSeatIds={listedSeatIds}
                     seatNotes={seatNotes}
                     allowSelectBooked
                     onSeatSelect={(seat) =>
@@ -383,6 +420,8 @@ export default function PanelTripInspectorPage() {
                       {visibleManifest.length}{" "}
                       {visibleManifest.length === 1 ? "booking" : "bookings"}
                       {inspectedSeat ? ` on seat ${inspectedSeat.seat_number}` : " across all seats"}
+                      {!inspectedSeat && listedCount > 0 && ` · ${listedCount} listed`}
+                      {!inspectedSeat && transferredCount > 0 && ` · ${transferredCount} transferred`}
                     </p>
                   </div>
 
@@ -413,26 +452,48 @@ export default function PanelTripInspectorPage() {
                   ) : (
                     visibleManifest.map((booking) => {
                       const busy = busyBookingId === booking.id;
+                      const isListed =
+                        booking.status === "confirmed" && booking.resale?.status === "open";
+                      const isTransferred = booking.status === "transferred";
+                      const acquiredViaResale = Boolean(booking.resale?.acquired_from_listing_id);
+
                       return (
                         <div
                           key={booking.id}
-                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                          className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${
+                            isTransferred ? "bg-paper/45 opacity-80" : ""
+                          }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="rounded border border-line bg-paper px-2 py-0.5 font-mono text-xs font-bold text-ink tabular-nums">
                                 {booking.seat?.seat_number ?? "—"}
                               </span>
-                              <span className="truncate text-sm font-semibold text-ink">
+                              <span
+                                className={`truncate text-sm font-semibold ${
+                                  isTransferred ? "text-ink-secondary line-through" : "text-ink"
+                                }`}
+                              >
                                 {booking.user?.name ?? booking.user?.email ?? "Passenger"}
                               </span>
                               <StatusBadge status={booking.status} />
+                              {isListed && <StatusBadge status="listed" />}
+                              {acquiredViaResale && !isTransferred && (
+                                <span className="rounded border border-teal-border bg-teal-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-teal-dark">
+                                  Resale Buyer
+                                </span>
+                              )}
                             </div>
                             <p className="mt-1 text-xs text-ink-secondary">
                               {booking.from_stop?.name} → {booking.to_stop?.name}
                               <span className="ml-2 font-mono text-[11px] text-ink-caption">
                                 {formatBookingCode(booking.id)}
                               </span>
+                              {isTransferred && (
+                                <span className="ml-2 font-mono text-[11px] text-teal-dark">
+                                  · Previous owner (transferred)
+                                </span>
+                              )}
                             </p>
                           </div>
 
@@ -448,7 +509,7 @@ export default function PanelTripInspectorPage() {
                                 Confirm
                               </button>
                             )}
-                            {booking.status !== "cancelled" && (
+                            {booking.status !== "cancelled" && !isTransferred && (
                               <button
                                 type="button"
                                 disabled={busy}

@@ -17,6 +17,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "all", label: "All" },
   { value: "confirmed", label: "Confirmed" },
   { value: "pending", label: "Pending" },
+  { value: "transferred", label: "Transferred" },
   { value: "cancelled", label: "Cancelled" },
 ];
 
@@ -74,7 +75,10 @@ export default function BookingsPage() {
 
     for (const b of visibleBookings) {
       const depTime = b.trip?.departure_time ? Date.parse(b.trip.departure_time) : Number.NaN;
-      const isUpcoming = b.status !== "cancelled" && (!Number.isFinite(depTime) || depTime >= now);
+      const isUpcoming =
+        b.status !== "cancelled" &&
+        b.status !== "transferred" &&
+        (!Number.isFinite(depTime) || depTime >= now);
       if (isUpcoming) upcomingList.push(b);
       else historyList.push(b);
     }
@@ -181,12 +185,12 @@ export default function BookingsPage() {
               </section>
             )}
 
-            {/* Past & Cancelled Ledger */}
+            {/* Past, Cancelled & Transferred Ledger */}
             {history.length > 0 && (
-              <section aria-label="Past and cancelled trips">
+              <section aria-label="Past, cancelled, and transferred trips">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="text-sm font-bold uppercase tracking-[0.06em] text-ink-secondary">
-                    Past & Cancelled Trips ({history.length})
+                    Past & Transferred Trips ({history.length})
                   </h2>
                 </div>
                 <div className="overflow-hidden rounded-2xl border border-line bg-surface divide-y divide-line">
